@@ -1,0 +1,6 @@
+names:
+  0: stomata
+path: ultralytics/models/yolo/obb/datasets/split_multiple_data_new
+test: images/test
+train: images/train
+val: images/val

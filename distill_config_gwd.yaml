@@ -1,0 +1,125 @@
+# YOLO11-OBB跨数据集知识蒸馏配置文件 - GWD Loss 版本
+# 使用 GWD (Gaussian Wasserstein Distance) 损失函数
+# 推荐用于: 追求极致精度、多尺度目标、充足GPU资源
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu2/weights/best.pt"
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb-C3k2_AssemFormer.yaml"
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# 知识蒸馏参数
+distillation:
+  # 基础蒸馏参数 - GWD Loss 建议调整
+  alpha: 0.3              # 进一步降低，GWD非常强
+  temperature: 6.0        # 更高温度
+  distiller_type: "mgd"   
+  
+  # 特征蒸馏配置  
+  feature_layers: [6, 8, 10]
+  
+  # 渐进式权重调度
+  progressive:
+    enabled: true
+    initial_weight: 1.0
+    final_weight: 0.15    # GWD收敛快，最终权重可更低
+    warmup_epochs: 12
+    decay_epochs: 60
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.7
+    attention_temp: 4.0
+
+# 混合损失配置
+hybrid_loss:
+  enabled: false
+
+# 训练参数
+training:
+  epochs: 150
+  batch_size: 12          # GWD显存占用大，batch适当降低
+  img_size: 1024
+  device: "auto"
+  
+  # 优化器设置 - GWD Loss 优化
+  optimizer: "AdamW"
+  lr0: 0.0008            # 学习率稍低
+  lrf: 0.01
+  cos_lr: true
+  weight_decay: 0.0005
+  warmup_epochs: 12      # GWD建议更长预热
+  
+  # 损失函数配置 - 使用GWD Loss
+  loss_improvements:
+    iou_type: "GWD"      #  核心改动：使用GWD损失
+    iou_ratio: 7.0       # GWD自带归一化，权重可稍低
+    
+    # 分类损失
+    cls_type: "BCE"
+    focal_alpha: 0.25
+    focal_gamma: 1.5
+    
+    # DFL损失
+    dfl_ratio: 1.5
+    
+    # 角度损失
+    angle_loss: true
+    angle_weight: 0.05
+  
+  # 其他训练设置
+  pretrained: false
+  patience: 50           # GWD可能需要更长时间收敛
+  label_smoothing: 0.1
+  cache: false
+  
+  # 层冻结设置
+  freeze_layers:
+    freeze_wt_filters: false
+    freeze_dfl: true
+  
+  # 保存设置
+  save_period: 40
+  val: true
+  plots: true
+
+# 输出配置
+output:
+  project: "runs/obb-distill"
+  name: "gwd_loss_experiment"
+  save_stats: true
+  verbose: true
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB跨数据集知识蒸馏 - GWD Loss"
+  notes: |
+    使用 GWD (Gaussian Wasserstein Distance) 损失函数
+    
+    GWD Loss 特点:
+    - 使用Wasserstein距离度量高斯分布相似度
+    - 度量完备，收敛速度快
+    - 回归边界框质量最高
+    - 对多尺度目标一致性好
+    
+    注意事项:
+    - 计算复杂度最高（涉及矩阵平方根）
+    - 需要更多GPU显存（batch_size=12）
+    - 训练时间比KLD多20-30%
+    
+    预期改进:
+    - 小目标AP提升 6-12%
+    - 角度精度提升 15-25%
+    - 整体mAP@75 提升 4-8%
+    - 边界框质量最佳
+    
+  tags: ["yolo11", "obb", "distillation", "gwd-loss", "high-precision"]

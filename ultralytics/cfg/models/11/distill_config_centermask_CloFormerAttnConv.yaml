@@ -1,0 +1,97 @@
+# CenterMask空间注意力蒸馏配置
+# 基于CenterMask的SAG-Mask (Spatial Attention-Guided Mask)机制
+# 专注于空间注意力的实例分割优化设计
+
+# ====== 模型配置 ======
+teacher_model: "yolo11l-obb.pt"  # 教师模型：大型YOLO11-OBB
+student_model: "ultralytics/cfg/models/11/yolo11n-obb-cloformer.yaml"  # 学生模型：使用CloFormerAttnConv架构
+
+# ====== 数据配置 ======
+data: "ultralytics/cfg/datasets/split_multiple_data_new.yaml"  # 数据集配置
+
+# ====== CenterMask空间注意力配置 ======
+centermask_attention:
+  enabled: true           # 启用CenterMask空间注意力
+  kernel_size: 7          # 空间注意力卷积核大小 (3或7)
+  loss_weight: 0.05       # CenterMask注意力损失权重
+
+# ====== 蒸馏配置 ======
+distillation:
+  enabled: true           # 启用知识蒸馏
+  distiller_type: "mgd"   # 蒸馏器类型：MGD (Masked Generative Distillation)
+  
+# ====== 训练配置 ======
+epochs: 150               # 训练轮数
+batch: 8                  # 批次大小 (根据GPU内存调整)
+imgsz: 1024              # 输入图像尺寸
+lr0: 0.001               # 初始学习率
+warmup_epochs: 3         # 预热轮数
+momentum: 0.937          # 动量
+weight_decay: 0.0005     # 权重衰减
+save_period: 10          # 模型保存间隔
+
+# ====== 优化器配置 ======
+optimizer: 'AdamW'        # 优化器类型
+close_mosaic: 10         # 关闭马赛克增强的轮数
+
+# ====== 数据增强配置 ======
+hsv_h: 0.015             # 色相增强
+hsv_s: 0.7               # 饱和度增强  
+hsv_v: 0.4               # 明度增强
+degrees: 0.0             # 旋转角度
+translate: 0.1           # 平移比例
+scale: 0.5               # 缩放比例
+shear: 0.0               # 剪切变换
+perspective: 0.0         # 透视变换
+flipud: 0.0              # 垂直翻转概率
+fliplr: 0.5              # 水平翻转概率
+mosaic: 1.0              # 马赛克增强概率
+mixup: 0.0               # MixUp增强概率
+copy_paste: 0.0          # 复制粘贴增强概率
+
+# ====== 验证配置 ======
+val: true                 # 启用验证
+plots: true               # 生成训练图表
+save_json: true           # 保存JSON结果
+save_hybrid: false        # 保存混合标签
+half: false               # 使用FP16半精度
+dnn: false                # 使用ONNX DNN后端
+
+# ====== 系统配置 ======
+device: ""                # 设备选择 (自动)
+workers: 8                # 数据加载线程数
+project: "runs/obb-distill-centermask"  # 项目目录
+name: "centermask_sag_experiment"        # 实验名称
+exist_ok: true            # 允许覆盖现有实验
+pretrained: true          # 使用预训练权重
+verbose: true             # 详细输出
+seed: 0                   # 随机种子
+deterministic: true       # 确定性训练
+single_cls: false         # 单类别训练
+rect: false               # 矩形训练
+cos_lr: false             # 余弦学习率调度
+resume: false             # 恢复训练
+amp: true                 # 自动混合精度
+fraction: 1.0             # 数据集使用比例
+profile: false            # 性能分析
+freeze: null              # 冻结层数
+multi_scale: false        # 多尺度训练
+overlap_mask: true        # 重叠掩码
+mask_ratio: 4             # 掩码下采样比例
+dropout: 0.0              # Dropout比例
+cache: true               # 启用图像缓存 (加速训练)
+
+# ====== CenterMask技术说明 ======
+# CenterMask核心特性：
+# 1. SAG-Mask: 空间注意力引导的mask分支
+# 2. 专注空间注意力，简化高效设计
+# 3. 平均池化+最大池化生成空间注意力图  
+# 4. 帮助聚焦信息丰富的像素，抑制噪声
+# 5. 实时性能优异，特别适合实例分割任务
+# 6. 轻量级实现，计算开销小
+
+# ====== 训练建议 ======
+# GPU内存 >= 8GB: batch=8, imgsz=1024
+# GPU内存 >= 6GB: batch=4, imgsz=896  
+# GPU内存 >= 4GB: batch=2, imgsz=640
+# CPU训练: batch=1, imgsz=640, cache=false

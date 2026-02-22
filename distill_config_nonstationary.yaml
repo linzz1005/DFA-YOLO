@@ -1,0 +1,161 @@
+# YOLO11-OBB Nonstationary Transformers注意力蒸馏配置文件
+# 使用Nonstationary_Transformers-main中的De-stationary Attention机制替换原有的注意力
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu/weights/best.pt"
+  # 教师模型数据集
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb.yaml"
+  # 学生模型数据集配置
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# Nonstationary注意力蒸馏参数
+distillation:
+  # 基础蒸馏参数
+  alpha: 0.4              # 蒸馏损失权重 (0.2-0.6)
+  temperature: 4.0        # 温度参数 (2.0-6.0)
+  distiller_type: "mgd"   # 蒸馏类型，现在集成Nonstationary注意力机制
+  
+  # Nonstationary注意力配置
+  nonstationary_attention:
+    enabled: true           # 启用Nonstationary注意力
+    use_ds_attention: true  # 使用De-stationary Attention
+    use_prob_attention: false  # 是否使用概率注意力
+    use_temporal_modeling: true  # 使用时序建模增强
+    loss_weight: 0.07       # Nonstationary注意力损失权重
+    
+    # DS Attention核心参数
+    attention_type: "ds"    # 注意力类型: "ds"(de-stationary), "ds_prob"(de-stationary probabilistic)
+    mask_flag: false        # 是否使用掩码（目标检测通常不需要）
+    factor: 5               # 概率注意力的因子
+    scale: null             # 缩放因子，null表示自动计算
+    attention_dropout: 0.1  # 注意力dropout
+    output_attention: true  # 是否输出注意力权重
+    
+    # 非平稳性参数
+    tau_learnable: true     # tau参数是否可学习
+    delta_learnable: true   # delta参数是否可学习
+    tau_init: 1.0          # tau初始值
+    delta_init: 0.0        # delta初始值
+    
+    # 时序增强配置
+    temporal_encoding: true # 是否使用时序编码
+    position_encoding: "learned"  # 位置编码类型: "learned", "sinusoidal"
+    
+    # 多头注意力配置
+    n_heads: 8             # 注意力头数
+    d_model: 256           # 模型维度
+    d_ff: 1024             # 前馈网络维度
+    
+    # 高级配置
+    layer_norm_eps: 1e-5   # LayerNorm的epsilon
+    activation: "gelu"     # 激活函数
+  
+  # 特征蒸馏配置
+  feature_layers: []        # 空列表表示自动选择层
+  
+  # 渐进式权重调度 (针对Nonstationary调整)
+  progressive:
+    enabled: true
+    initial_weight: 1.3     # 初始权重稍高，适应复杂注意力
+    final_weight: 0.5       # 最终权重（适配Nonstationary注意力）
+    warmup_epochs: 18       # 预热轮数增加，复杂注意力需要更多训练
+    decay_epochs: 60        # 衰减轮数增加
+  
+  # 自适应特征损失 (针对Nonstationary调整)
+  adaptive_loss:
+    alpha: 0.7             # MSE和余弦损失的平衡参数
+    attention_temp: 4.5    # 注意力温度
+    temporal_weight: 0.4   # 时序一致性权重
+    nonstationary_weight: 0.3  # 非平稳性损失权重
+
+# 训练参数 (针对Nonstationary调整)
+training:
+  epochs: 200              # Nonstationary注意力复杂度高，需要更多训练轮数
+  batch_size: 10          # 复杂注意力计算量大，适当减少批量
+  img_size: 1024
+  device: "auto"          # "auto", "cpu", "cuda", "cuda:0"
+  
+  # 优化器设置 (针对Nonstationary调整)
+  optimizer: "AdamW"
+  lr0: 0.0007             # 复杂注意力使用稍低的学习率
+  lrf: 0.007              # 最终学习率因子
+  cos_lr: true           # 余弦学习率调度
+  weight_decay: 0.001    # 增加权重衰减，防止过拟合
+  warmup_epochs: 10      # 复杂注意力需要更多预热
+  
+  # 其他训练设置
+  pretrained: true       # 使用预训练权重
+  patience: 50           # 早停耐心值增加
+  label_smoothing: 0.1
+  cache: true            # 是否缓存数据（避免重复扫描）
+  
+  # 数据增强 (Nonstationary对时序信息敏感，适当调整)
+  augmentation:
+    mosaic: 1.0          # 马赛克增强
+    mixup: 0.1           # 减少混合增强，保持时序信息
+    copy_paste: 0.25     # 适当减少复制粘贴
+    degrees: 8.0         # 减少旋转角度
+    translate: 0.15      # 减少平移
+    scale: 0.95          # 减少缩放
+    shear: 1.5           # 减少剪切
+    
+  # 保存设置
+  save_period: 30        # 每N个epoch保存一次检查点
+  val: true             # 是否在训练过程中验证
+  plots: true           # 是否生成训练图表
+
+# 输出配置
+output:
+  project: "runs/obb-distill-nonstationary"
+  name: "nonstationary_attention_experiment"
+  save_stats: true       # 是否保存蒸馏统计信息
+  verbose: true          # 详细输出
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB Nonstationary Transformers注意力蒸馏实验"
+  notes: |
+    使用Nonstationary_Transformers-main中的De-stationary注意力机制替换原有的注意力
+    集成了以下Nonstationary注意力组件：
+    1. DSAttention: 核心的De-stationary注意力模块，通过可学习的tau和delta参数处理非平稳性
+    2. DSProbAttention: 基于概率的非平稳注意力，结合稀疏注意力机制
+    3. 时序建模: 增强的位置编码和时序感知能力
+    4. 多头注意力: 支持多头机制的非平稳注意力
+    
+    Nonstationary注意力特点：
+    - De-stationary机制: 通过tau(缩放)和delta(偏移)参数适应数据的非平稳特性
+    - 时序感知: 强化对序列中时序信息的建模能力
+    - 自适应性: 参数可学习，能够适应不同的数据分布变化
+    - 概率注意力: 可选的稀疏注意力机制，提高计算效率
+    - 鲁棒性: 对数据分布变化和噪声具有更强的鲁棒性
+    
+    配置优化：
+    - 增加训练轮数至200 (复杂注意力机制需要更多训练)
+    - 适当降低批量大小至10 (计算量较大)
+    - 调整学习率和权重衰减策略
+    - 优化数据增强，保持时序信息完整性
+    - 增加预热轮数，适应复杂的注意力机制
+    
+    教师模型使用split_single_dataset训练
+    学生模型使用split_multiple_dataset训练
+    采用Nonstationary注意力增强的特征蒸馏
+  tags: ["yolo11", "obb", "distillation", "cross-dataset", "nonstationary-attention", "de-stationary", "temporal-modeling"]
+
+# Nonstationary模块路径配置
+nonstationary_module:
+  source_path: "Nonstationary_Transformers-main/ns_layers/SelfAttention_Family.py"
+  components:
+    - "DSAttention"         # De-stationary注意力核心模块
+    - "DSProbAttention"     # De-stationary概率注意力
+  models_path: "Nonstationary_Transformers-main/ns_models/"
+  description: "Nonstationary Transformers De-stationary attention components"

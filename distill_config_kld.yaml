@@ -1,0 +1,119 @@
+# YOLO11-OBB跨数据集知识蒸馏配置文件 - KLD Loss 版本
+# 使用 KLD (Kullback-Leibler Divergence) 损失函数
+# 推荐用于: 小目标检测、高精度定位、知识蒸馏场景
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu2/weights/best.pt"
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb-C3k2_AssemFormer.yaml"
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# 知识蒸馏参数
+distillation:
+  # 基础蒸馏参数 - KLD Loss 建议调整
+  alpha: 0.35             # 降低蒸馏权重，KLD本身已很强
+  temperature: 5.0        # 提高温度，增加软标签平滑度
+  distiller_type: "mgd"   
+  
+  # 特征蒸馏配置  
+  feature_layers: [6, 8, 10]
+  
+  # 渐进式权重调度
+  progressive:
+    enabled: true
+    initial_weight: 1.0
+    final_weight: 0.2
+    warmup_epochs: 10
+    decay_epochs: 50
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.7
+    attention_temp: 4.0
+
+# 混合损失配置
+hybrid_loss:
+  enabled: false
+
+# 训练参数
+training:
+  epochs: 150
+  batch_size: 16
+  img_size: 1024
+  device: "auto"
+  
+  # 优化器设置 - KLD Loss 优化
+  optimizer: "AdamW"
+  lr0: 0.001             # 标准学习率
+  lrf: 0.01
+  cos_lr: true
+  weight_decay: 0.0005
+  warmup_epochs: 8       # KLD建议稍长预热
+  
+  # 损失函数配置 - 使用KLD Loss
+  loss_improvements:
+    iou_type: "KLD"       #  核心改动：使用KLD损失
+    iou_ratio: 8.0        # KLD建议权重稍高
+    
+    # 分类损失
+    cls_type: "BCE"
+    focal_alpha: 0.25
+    focal_gamma: 1.5
+    
+    # DFL损失
+    dfl_ratio: 1.5
+    
+    # 角度损失（OBB特有）
+    angle_loss: true
+    angle_weight: 0.05
+  
+  # 其他训练设置
+  pretrained: false
+  patience: 40
+  label_smoothing: 0.1
+  cache: false
+  
+  # 层冻结设置
+  freeze_layers:
+    freeze_wt_filters: false
+    freeze_dfl: true
+  
+  # 保存设置
+  save_period: 40
+  val: true
+  plots: true
+
+# 输出配置
+output:
+  project: "runs/obb-distill"
+  name: "kld_loss_experiment"
+  save_stats: true
+  verbose: true
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB跨数据集知识蒸馏 - KLD Loss"
+  notes: |
+    使用 KLD (Kullback-Leibler Divergence) 损失函数
+    
+    KLD Loss 特点:
+    - 将OBB建模为2D高斯分布，通过KL散度衡量差异
+    - 对小目标检测效果显著（stomata数据集）
+    - 梯度稳定，即使IoU=0时也有良好梯度
+    - 对旋转角度敏感，适合精确定位
+    
+    预期改进:
+    - 小目标AP提升 5-10%
+    - 角度精度提升 10-20%
+    - 整体mAP@75 提升 3-7%
+    
+  tags: ["yolo11", "obb", "distillation", "kld-loss", "stomata"]

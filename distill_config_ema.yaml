@@ -1,0 +1,121 @@
+# YOLO11-OBB EMA注意力蒸馏配置文件
+# 使用EMA-attention-module-main中的注意力模块替换原有的注意力机制
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu/weights/best.pt"
+  # 教师模型数据集
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb.yaml"
+  # 学生模型数据集配置
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# EMA注意力蒸馏参数
+distillation:
+  # 基础蒸馏参数
+  alpha: 0.5              # 蒸馏损失权重 (EMA复杂度高，增加蒸馏权重)
+  temperature: 4.5        # 温度参数 (适当提高温度以适应EMA的复杂特征)
+  distiller_type: "mgd"   # 蒸馏类型，现在集成EMA注意力机制
+  
+  # EMA注意力配置
+  ema_attention:
+    enabled: true           # 启用EMA注意力
+    factor: 32              # 分组因子，控制分组数量 (32是默认值，可调整为16/64)
+    use_cross_spatial: true # 使用跨空间学习机制
+    use_dual_path: true     # 使用双路径交叉学习
+    use_group_norm: true    # 使用GroupNorm归一化
+    loss_weight: 0.08       # EMA注意力损失权重 (比ECA稍高)
+    
+    # EMA高级参数
+    adaptive_factor: true   # 自适应调整分组因子
+    min_factor: 8           # 最小分组因子
+    max_factor: 64          # 最大分组因子
+    spatial_weight: 0.6     # 空间注意力权重
+    channel_weight: 0.4     # 通道注意力权重
+  
+  # 特征蒸馏配置
+  feature_layers: []        # 空列表表示自动选择层
+  
+  # 渐进式权重调度（针对EMA优化）
+  progressive:
+    enabled: true
+    initial_weight: 1.2     # 初始权重（EMA需要更强的初始权重）
+    final_weight: 0.5       # 最终权重
+    warmup_epochs: 15       # 预热轮数（EMA需要更长预热）
+    decay_epochs: 60        # 衰减轮数
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.7             # MSE和余弦损失的平衡参数
+    attention_temp: 4.0    # 注意力温度
+
+# 训练参数
+training:
+  epochs: 200              # EMA复杂度较高，需要更多训练轮数
+  batch_size: 12          # EMA内存占用较大，减少批量大小
+  img_size: 1024
+  device: "auto"          # "auto", "cpu", "cuda", "cuda:0"
+  
+  # 优化器设置
+  optimizer: "AdamW"
+  lr0: 0.0008             # EMA训练需要更小的学习率
+  lrf: 0.008              # 最终学习率因子
+  cos_lr: true           # 余弦学习率调度
+  weight_decay: 0.0008   # 稍高的权重衰减以防止过拟合
+  warmup_epochs: 8       # EMA需要适当的预热
+  
+  # 其他训练设置
+  pretrained: true       # 使用预训练权重
+  patience: 50           # 早停耐心值（增加以适应EMA的训练特性）
+  label_smoothing: 0.12  # 稍高的标签平滑
+  cache: true            # 是否缓存数据（避免重复扫描）
+  
+  # 保存设置
+  save_period: 25        # 每N个epoch保存一次检查点
+  val: true             # 是否在训练过程中验证
+  plots: true           # 是否生成训练图表
+
+# 输出配置
+output:
+  project: "runs/obb-distill-ema"
+  name: "ema_attention_experiment"
+  save_stats: true       # 是否保存蒸馏统计信息
+  verbose: true          # 详细输出
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB EMA注意力蒸馏实验"
+  notes: |
+    使用EMA-attention-module-main中的EMA注意力机制替换原有的注意力
+    集成了以下EMA注意力组件：
+    1. EMA核心模块: 高效多尺度注意力模块
+    2. 跨空间学习: 通过空间池化学习空间依赖关系
+    3. 双路径交叉学习: 两个分支的交叉信息融合
+    4. 分组归一化: 使用GroupNorm提高训练稳定性
+    5. 自适应分组: 根据通道数自适应调整分组因子
+    
+    EMA模块特点：
+    - 多尺度空间注意力机制（高度和宽度方向）
+    - 双路径交叉学习，增强特征表达能力
+    - 分组处理降低计算复杂度
+    - 结合1x1和3x3卷积，平衡效率和精度
+    - 适用于检测任务的空间-通道联合注意力
+    
+    技术参数说明：
+    - factor: 控制分组数量，影响模型复杂度和性能
+    - 空间注意力通过pool_h和pool_w捕获空间依赖
+    - 通道注意力通过自适应全局平均池化实现
+    - GroupNorm提供更好的训练稳定性
+    
+    教师模型使用split_single_dataset训练
+    学生模型使用split_multiple_dataset训练
+    采用EMA注意力增强的特征蒸馏
+  tags: ["yolo11", "obb", "distillation", "cross-dataset", "ema-attention", "multi-scale-attention", "cross-spatial-learning"]

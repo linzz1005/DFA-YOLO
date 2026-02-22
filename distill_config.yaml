@@ -1,0 +1,177 @@
+# YOLO11-OBB跨数据集知识蒸馏配置文件
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu2/weights/best.pt"
+  # 教师模型数据集
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb-C3k2_AssemFormer.yaml"
+  # 学生模型数据集配置
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# 知识蒸馏参数
+distillation:
+  # 基础蒸馏参数 - KFIoU Loss 优化
+  alpha: 0.4              # 标准蒸馏权重
+  temperature: 4.5        # 中等温度
+  distiller_type: "mgd"   
+  
+  # 特征蒸馏配置  
+  feature_layers: [6, 8, 10]        # 明确指定特征层mamba-ssmmamba-ssm
+  
+  # 渐进式权重调度
+  progressive:
+    enabled: true
+    initial_weight: 1.0   # 初始权重
+    final_weight: 0.2     # 最终权重
+    warmup_epochs: 10     # 预热轮数
+    decay_epochs: 50      # 衰减轮数
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.7           # MSE和余弦损失的平衡参数
+    attention_temp: 4.0  # 注意力温度
+
+# 混合损失配置 - 新增NWD损失支持
+hybrid_loss:
+  enabled: false         # 禁用混合损失（使用纯Inner-CIoU）
+  nwd_weight: 0.25      # NWD损失权重 (0.2-0.4推荐)
+  focaler_weight: 0.75  # 标准CIoU损失权重（非Focaler变体）
+  nwd_constant: 12.8    # NWD常数参数（控制敏感度）
+  adaptive_weights: true # 启用自适应权重调整
+  
+  # 渐进式混合损失调度
+  progressive:
+    enabled: true        # 启用渐进式权重调整
+    initial_nwd_weight: 0.1    # NWD初始权重（训练初期较小）
+    final_nwd_weight: 0.35     # NWD最终权重（训练后期增大）
+    initial_focaler_weight: 0.9 # 标准CIoU初始权重
+    final_focaler_weight: 0.65  # 标准CIoU最终权重
+    warmup_epochs: 30    # 权重渐变的预热期
+  
+  # NWD损失特定参数
+  nwd_params:
+    student_target_ratio: 0.6  # 学生-真实标签NWD权重
+    student_teacher_ratio: 0.4 # 学生-教师NWD权重
+    geometry_focus: true       # 专注几何对齐
+
+# 训练参数
+training:
+  epochs: 150
+  batch_size: 16         # GPU批量大小，CPU会自动调整为8
+  img_size: 1024
+  device: "auto"
+  
+  # 优化器设置
+  optimizer: "AdamW"
+  lr0: 0.001            # 初始学习率
+  lrf: 0.01             # 最终学习率因子
+  cos_lr: true          # 余弦学习率调度
+  weight_decay: 0.0005
+  warmup_epochs: 5        # KFIoU预热可以短一些
+  
+  # 损失函数改进配置
+  loss_improvements:
+    #  使用 KFIoU Loss (Kalman Filter IoU)
+    iou_type: "KFIoU"     # KFIoU Loss - 平衡速度和精度的稳健选择
+                          # 其他可选: "KLD", "GWD", "Inner-CIoU", "CIoU", "IoU"
+    iou_ratio: 7.5        # KFIoU标准权重
+    piou_lambda: 1.3      # PIoU Lambda参数，控制位置惩罚强度
+                          # 推荐值: 1.0-2.0 (值越大，位置惩罚越强)
+                          # 对于小目标检测建议: 1.5-2.0
+                          # 对于大目标检测建议: 1.0-1.3
+    
+    # 分类损失改进
+    cls_type: "BCE"       # 可选: "BCE", "FocalLoss", "QualityFocalLoss"
+    focal_alpha: 0.25     # Focal Loss alpha参数
+    focal_gamma: 1.5      # Focal Loss gamma参数
+    
+    # DFL损失改进
+    dfl_ratio: 1.5        # DFL损失权重
+    
+    # 角度损失（OBB特有）
+    angle_loss: true      # 启用角度损失
+    angle_weight: 0.05    # 角度损失权重
+  
+  # 其他推荐的优化器配置（注释掉的选项）:
+#   Adam优化器 - 快速收敛:
+  # optimizer: "Adam"
+  # lr0: 0.001
+  # weight_decay: 0.0005
+  
+  # SGD优化器 - 经典稳定:
+  # optimizer: "SGD" 
+  # lr0: 0.01
+  # momentum: 0.937
+  # weight_decay: 0.0005
+  
+  # NAdam优化器 - Adam+Nesterov动量:
+  # optimizer: "NAdam"
+  # lr0: 0.001
+  # weight_decay: 0.0005
+  
+  # 其他训练设置
+  pretrained: false      # 使用预训练权重
+  patience: 40          # 早停耐心值
+  label_smoothing: 0.1
+  cache: false          # 是否缓存数据
+  
+  # 层冻结设置
+  freeze_layers:
+    # 冻结小波变换滤波器（可选）
+    freeze_wt_filters: false    # 是否冻结WT滤波器，false允许训练
+    # 冻结DFL层（推荐保持true）
+    freeze_dfl: true           # 冻结Distribution Focal Loss层
+  
+  # 保存设置
+  save_period: 40       # 每N个epoch保存一次检查点
+  val: true            # 是否在训练过程中验证
+  plots: true          # 是否生成训练图表
+
+# 输出配置
+output:
+  project: "runs/obb-distill"
+  name: "kfiou_loss_experiment"
+  save_stats: true      # 是否保存蒸馏统计信息
+  verbose: true         # 详细输出
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB跨数据集知识蒸馏实验 - KFIoU Loss"
+  notes: |
+    使用 KFIoU (Kalman Filter IoU) 损失函数
+    教师模型使用split_single_dataset训练
+    学生模型使用split_multiple_dataset训练
+    采用自适应特征蒸馏和渐进式权重调度
+    
+    KFIoU Loss 特点:
+    - 基于卡尔曼滤波思想，考虑预测不确定性
+    - 鲁棒性强，对噪声标注有容忍度
+    - 对困难样本（遮挡、模糊）友好
+    - 精度和速度的良好平衡
+    
+    蒸馏参数调整:
+    - alpha=0.4 (标准蒸馏权重)
+    - temperature=4.5 (中等温度)
+    - warmup_epochs=5 (预热可以短一些)
+    
+    优势:
+    - 训练速度比GWD快30%+
+    - 显存占用低
+    - 快速收敛
+    - 适合资源有限场景
+    
+    预期改进:
+    - 小目标AP提升 3-6%
+    - 角度精度提升 8-15%
+    - 整体mAP@75 提升 2-4%
+    - 训练稳定性高
+  tags: ["yolo11", "obb", "distillation", "cross-dataset", "kfiou-loss", "robust"]

@@ -1,0 +1,111 @@
+# YOLO11-OBB ECA注意力蒸馏配置文件
+# 使用ECANet-master中的注意力模块替换原有的注意力机制
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu/weights/best.pt"
+  # 教师模型数据集
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb.yaml"
+  # 学生模型数据集配置
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# ECA注意力蒸馏参数
+distillation:
+  # 基础蒸馏参数
+  alpha: 0.4              # 蒸馏损失权重 (0.2-0.6)
+  temperature: 4.0        # 温度参数 (2.0-6.0)
+  distiller_type: "mgd"   # 蒸馏类型，现在集成ECA注意力机制
+  
+  # ECA注意力配置
+  eca_attention:
+    enabled: true           # 启用ECA注意力
+    use_adaptive: true      # 使用自适应核大小
+    use_spatial: true       # 使用空间注意力增强
+    use_multiscale: false   # 是否使用多尺度ECA
+    loss_weight: 0.05       # ECA注意力损失权重
+    scales: [3, 5, 7]      # 多尺度核大小（当use_multiscale=true时使用）
+    
+    # ECA参数调优
+    gamma: 2                # 通道维度计算参数
+    b: 1                    # 通道维度计算参数
+  
+  # 特征蒸馏配置
+  feature_layers: []        # 空列表表示自动选择层
+  
+  # 渐进式权重调度
+  progressive:
+    enabled: true
+    initial_weight: 1.0     # 初始权重
+    final_weight: 0.4       # 最终权重（适配ECA注意力）
+    warmup_epochs: 12       # 预热轮数
+    decay_epochs: 50        # 衰减轮数
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.6             # MSE和余弦损失的平衡参数
+    attention_temp: 3.5    # 注意力温度
+
+# 训练参数
+training:
+  epochs: 150              # ECA注意力相对简单，可以适当减少训练轮数
+  batch_size: 16          # ECA计算量相对较小，可以使用较大的批量
+  img_size: 1024
+  device: "auto"          # "auto", "cpu", "cuda", "cuda:0"
+  
+  # 优化器设置
+  optimizer: "AdamW"
+  lr0: 0.001             # ECA注意力训练稳定，可以使用稍高的学习率
+  lrf: 0.01              # 最终学习率因子
+  cos_lr: true           # 余弦学习率调度
+  weight_decay: 0.0005
+  warmup_epochs: 6       # ECA收敛较快，减少预热轮数
+  
+  # 其他训练设置
+  pretrained: true       # 使用预训练权重
+  patience: 40           # 早停耐心值
+  label_smoothing: 0.1
+  cache: true            # 是否缓存数据（避免重复扫描）
+  
+  # 保存设置
+  save_period: 30        # 每N个epoch保存一次检查点
+  val: true             # 是否在训练过程中验证
+  plots: true           # 是否生成训练图表
+
+# 输出配置
+output:
+  project: "runs/obb-distill-eca"
+  name: "eca_attention_experiment"
+  save_stats: true       # 是否保存蒸馏统计信息
+  verbose: true          # 详细输出
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB ECA注意力蒸馏实验"
+  notes: |
+    使用ECANet-master中的ECA注意力机制替换原有的注意力
+    集成了以下ECA注意力组件：
+    1. ECALayer: 基础ECA注意力模块，通过1D卷积学习通道间依赖
+    2. AdaptiveECALayer: 自适应ECA层，根据通道数自动调整核大小
+    3. EnhancedECALayer: 增强ECA层，结合空间注意力
+    4. MultiScaleECALayer: 多尺度ECA层，融合不同尺度的注意力
+    
+    特点：
+    - 轻量级的通道注意力机制
+    - 自适应核大小选择
+    - 可选的空间注意力增强
+    - 多尺度特征融合选项
+    - 高效的计算复杂度
+    
+    教师模型使用split_single_dataset训练
+    学生模型使用split_multiple_dataset训练
+    采用ECA注意力增强的特征蒸馏
+  tags: ["yolo11", "obb", "distillation", "cross-dataset", "eca-attention", "channel-attention"]

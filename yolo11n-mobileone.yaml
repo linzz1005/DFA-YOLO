@@ -1,0 +1,65 @@
+# Ultralytics YOLO11n with MobileOne Backbone
+# 使用MobileOne主干网络的YOLO11n目标检测模型
+# 输出: P3/8 - P5/32 多尺度特征
+
+# Parameters
+nc: 80  # number of classes
+scales: # model compound scaling constants
+  # [depth, width, max_channels]
+  n: [0.50, 0.25, 1024]  # YOLOv11n summary: layers, parameters, gradients, GFLOPs
+  s: [0.50, 0.50, 1024]  # YOLOv11s 
+  m: [0.50, 1.00, 512]   # YOLOv11m
+  l: [1.00, 1.00, 512]   # YOLOv11l
+  x: [1.00, 1.50, 512]   # YOLOv11x
+
+# MobileOne backbone - 逐层构建
+backbone:
+  # [from, repeats, module, args]
+  # Stage 0: P1/2 (3->48, stride=2)
+  - [-1, 1, MobileOneBlock, [48, 3, 2, 1]]  # 0-P1/2
+  
+  # Stage 1: P2/4 (48->48, 2个block)
+  - [-1, 1, MobileOneBlock, [48, 3, 2, 1, 48]]  # 1: depthwise
+  - [-1, 1, MobileOneBlock, [48, 1, 1, 0]]  # 2: pointwise  
+  - [-1, 1, MobileOneBlock, [48, 3, 1, 1, 48]]  # 3: depthwise
+  - [-1, 1, MobileOneBlock, [48, 1, 1, 0]]  # 4: pointwise
+  
+  # Stage 2: P3/8 (48->96, 8个block)
+  - [-1, 1, MobileOneBlock, [96, 3, 2, 1, 48]]  # 5: depthwise with stride
+  - [-1, 1, MobileOneBlock, [96, 1, 1, 0]]  # 6: pointwise
+  - [-1, 7, MobileOneBlock, [96, 3, 1, 1, 96]]  # 7-13: 7个depthwise block
+  - [-1, 7, MobileOneBlock, [96, 1, 1, 0]]  # 14-20: 7个pointwise block
+  
+  # Stage 3: P4/16 (96->192, 10个block)  
+  - [-1, 1, MobileOneBlock, [192, 3, 2, 1, 96]]  # 21: depthwise with stride
+  - [-1, 1, MobileOneBlock, [192, 1, 1, 0]]  # 22: pointwise
+  - [-1, 9, MobileOneBlock, [192, 3, 1, 1, 192]]  # 23-31: 9个depthwise block
+  - [-1, 9, MobileOneBlock, [192, 1, 1, 0]]  # 32-40: 9个pointwise block
+  
+  # Stage 4: P5/32 (192->384, 1个block)
+  - [-1, 1, MobileOneBlock, [384, 3, 2, 1, 192]]  # 41: depthwise with stride  
+  - [-1, 1, MobileOneBlock, [384, 1, 1, 0]]  # 42: pointwise
+  
+  # SPPF layer
+  - [-1, 1, SPPF, [384, 5]]  # 43
+
+# YOLO11n head 
+head:
+  # 使用backbone的P3(20), P4(40), P5(43)特征图
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]  # 44
+  - [[-1, 40], 1, Concat, [1]]  # 45: cat backbone P4
+  - [-1, 2, C3k2, [192, False]]  # 46
+  
+  - [-1, 1, nn.Upsample, [None, 2, "nearest"]]  # 47
+  - [[-1, 20], 1, Concat, [1]]  # 48: cat backbone P3
+  - [-1, 2, C3k2, [96, False]]  # 49 (P3/8-small)
+  
+  - [-1, 1, Conv, [96, 3, 2]]  # 50
+  - [[-1, 46], 1, Concat, [1]]  # 51: cat head P4
+  - [-1, 2, C3k2, [192, False]]  # 52 (P4/16-medium)
+  
+  - [-1, 1, Conv, [192, 3, 2]]  # 53
+  - [[-1, 43], 1, Concat, [1]]  # 54: cat head P5
+  - [-1, 2, C3k2, [384, False]]  # 55 (P5/32-large)
+  
+  - [[49, 52, 55], 1, Detect, [nc]]  # 56: Detect(P3, P4, P5)

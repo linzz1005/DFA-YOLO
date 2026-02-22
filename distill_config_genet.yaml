@@ -1,0 +1,148 @@
+# YOLO11-OBB GENet注意力蒸馏配置文件
+# 使用GENet-master中的Gather-Excite注意力机制替换原有的注意力机制
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu/weights/best.pt"
+  # 教师模型数据集
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb.yaml"
+  # 学生模型数据集配置
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# GENet注意力蒸馏参数
+distillation:
+  # 基础蒸馏参数
+  alpha: 0.4              # 蒸馏损失权重 (0.2-0.6)
+  temperature: 4.0        # 温度参数 (2.0-6.0)
+  distiller_type: "mgd"   # 蒸馏类型，现在集成GENet注意力机制
+  
+  # GENet注意力配置
+  genet_attention:
+    enabled: true              # 启用GENet注意力
+    use_channel_ge: true       # 使用通道级Gather-Excite
+    use_spatial_ge: false      # 使用空间级Gather-Excite（可选）
+    use_multiscale_ge: false   # 使用多尺度Gather-Excite（可选）
+    loss_weight: 0.05          # GENet注意力损失权重
+    
+    # Gather-Excite参数配置
+    gather_sizes: [64, 32, 16]  # 不同层的聚合大小
+    excite_ratios: [16, 8, 4]   # 不同层的激励比例
+    spatial_kernel_size: 7      # 空间GE的卷积核大小
+    multiscale_scales: [1, 3, 5]  # 多尺度的核大小
+    
+    # 高级配置
+    extent_mode: false         # 是否使用扩展模式
+    extra_params: true         # 是否使用额外参数
+    dropout_rate: 0.1          # dropout率（如果使用）
+  
+  # 特征蒸馏配置
+  feature_layers: []        # 空列表表示自动选择层
+  
+  # 渐进式权重调度
+  progressive:
+    enabled: true
+    initial_weight: 1.0     # 初始权重
+    final_weight: 0.4       # 最终权重（适配GENet注意力）
+    warmup_epochs: 15       # 预热轮数（GENet需要更多预热）
+    decay_epochs: 60        # 衰减轮数
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.7              # MSE和余弦损失的平衡参数
+    attention_temp: 4.0     # 注意力温度（适配GENet）
+
+# 训练参数
+training:
+  epochs: 160              # GENet注意力相对复杂，适当增加训练轮数
+  batch_size: 16           # GENet计算量适中
+  img_size: 1024
+  device: "auto"           # "auto", "cpu", "cuda", "cuda:0"
+  
+  # 优化器设置
+  optimizer: "AdamW"
+  lr0: 0.0008              # GENet注意力需要稍低的学习率
+  lrf: 0.01                # 最终学习率因子
+  cos_lr: true             # 余弦学习率调度
+  weight_decay: 0.0005
+  warmup_epochs: 8         # GENet收敛需要更多预热
+  
+  # 其他训练设置
+  pretrained: true         # 使用预训练权重
+  patience: 45             # 早停耐心值（增加以适应GENet）
+  label_smoothing: 0.1
+  cache: true              # 是否缓存数据（避免重复扫描）
+  
+  # 保存设置
+  save_period: 25          # 每N个epoch保存一次检查点
+  val: true                # 是否在训练过程中验证
+  plots: true              # 是否生成训练图表
+
+# 输出配置
+output:
+  project: "runs/obb-distill-genet"
+  name: "genet_attention_experiment"
+  save_stats: true         # 是否保存蒸馏统计信息
+  verbose: true            # 详细输出
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB GENet注意力蒸馏实验"
+  notes: |
+    使用GENet-master中的Gather-Excite注意力机制替换原有的注意力
+    集成了以下GENet注意力组件：
+    1. GatherExciteLayer: 基础GE注意力模块，通过聚合-激励机制学习特征依赖
+    2. SpatialGatherExciteLayer: 空间GE层，处理空间维度的注意力
+    3. MultiScaleGELayer: 多尺度GE层，融合不同尺度的注意力特征
+    4. GENetAttentionDistillationLoss: GE注意力增强的蒸馏损失
+    
+    特点：
+    - Gather-Excite机制：聚合全局上下文，激励重要特征
+    - 灵活的配置选项：支持通道、空间、多尺度等不同模式
+    - 自适应特征学习：根据特征重要性动态调整权重
+    - 渐进式训练策略：逐步增强注意力机制的影响
+    - 高效的计算复杂度：相比传统self-attention更加高效
+    
+    教师模型使用split_single_dataset训练
+    学生模型使用split_multiple_dataset训练
+    采用GE注意力增强的特征蒸馏
+  tags: ["yolo11", "obb", "distillation", "cross-dataset", "genet-attention", "gather-excite"]
+
+# 调试和监控配置
+debug:
+  log_attention_weights: false   # 是否记录注意力权重
+  save_attention_maps: false     # 是否保存注意力图
+  profile_memory: false          # 是否分析内存使用
+  check_gradients: false         # 是否检查梯度
+
+# 高级优化配置
+advanced:
+  # 混合精度训练
+  amp: true                     # 自动混合精度
+  
+  # 梯度裁剪
+  clip_grad_norm: 10.0         # 梯度裁剪阈值
+  
+  # 学习率调度
+  lr_scheduler:
+    type: "cosine"             # cosine, linear, step
+    min_lr: 1e-6               # 最小学习率
+    
+  # 数据增强（针对GENet优化）
+  augmentation:
+    mosaic: 1.0               # Mosaic概率
+    mixup: 0.1                # MixUp概率（GENet对混合样本敏感）
+    copy_paste: 0.1           # Copy-paste概率
+    
+  # 模型正则化
+  regularization:
+    dropout: 0.0              # Dropout率
+    dropblock: 0.0            # DropBlock率

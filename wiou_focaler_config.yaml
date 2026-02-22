@@ -1,0 +1,150 @@
+# WIoU+Focaler增强配置文件
+
+# 训练基础配置
+training:
+  img_size: 1024
+  epochs: 150
+  
+  # 数据增强配置 (保持稳定)
+  copy_paste: 0.0
+  mixup: 0.0
+  mosaic: 1.0
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0
+  fliplr: 0.5
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+
+# WIoU+Focaler核心配置
+wiou_focaler:
+  # WIoU动态缩放参数
+  wiou_gamma: 1.9          # 非单调缩放强度 (v3模式最优)
+  wiou_delta: 3.0          # 缩放平衡点
+  wiou_momentum: 0.0001    # IoU均值更新动量 (1-0.5^(1/7000))
+  
+  # Focaler困难样本学习参数  
+  upper_threshold: 0.87    # 高质量样本阈值 (降低权重)
+  lower_threshold: 0.12    # 低质量样本阈值 (过滤噪声)
+  temperature: 0.8         # 困难样本锐化强度
+  adaptive_thresholds: true # 启用自适应阈值调整
+  
+  # 高级参数
+  focus_range: [0.12, 0.87]  # 困难样本关注区间
+  dynamic_scaling: true       # 启用WIoU动态缩放
+  monotonous_mode: false     # false=v3非单调FM (推荐)
+
+# 优化器配置 (与WIoU完美匹配)
+optimizer:
+  type: "AdamW"              # WIoU最佳适配优化器
+  lr0: 0.0015               # 初始学习率
+  lrf: 0.012                # 结束学习率 (配合WIoU缩放)
+  weight_decay: 0.0005      # AdamW标准权重衰减
+  momentum: 0.937           # 动量参数
+  warmup_epochs: 6          # 预热轮数
+  warmup_momentum: 0.8      # 预热动量
+  warmup_bias_lr: 0.1       # 预热偏置学习率
+  cos_lr: true              # 余弦学习率衰减
+
+# 损失权重优化 (配合WIoU)
+loss_weights:
+  box: 9.0                  # 提升bbox权重让WIoU发挥作用
+  cls: 0.35                 # 降低分类权重
+  dfl: 1.8                  # 增强DFL配合WIoU
+
+# 训练策略
+training_strategy:
+  patience: 50              # WIoU需要更多收敛时间
+  label_smoothing: 0.03     # 配合WIoU的标签平滑
+  save_period: 20           # 保存间隔
+  close_mosaic: 10          # 关闭mosaic时机
+  
+# 验证和输出
+validation:
+  val_interval: 1           # 验证间隔
+  save_best: true           # 保存最佳模型
+  plots: true               # 生成训练图表
+  verbose: true             # 详细输出
+
+# 设备配置
+device:
+  auto_detect: true         # 自动检测设备
+  amp: true                 # 自动混合精度
+  deterministic: true       # 确定性训练
+  seed: 42                  # 随机种子
+
+# 数据配置
+data:
+  dataset: "student_dataset.yaml"
+  cache: true               # 启用数据缓存
+  workers: 4                # 数据加载线程
+  fraction: 1.0             # 使用全部数据
+
+# 模型配置
+model:
+  architecture: "yolo11-obb-C3k2_AssemFormer"
+  reg_max: 16               # DFL回归最大值
+  max_det: 300              # 最大检测数
+
+# 知识蒸馏配置 (可选)
+distillation:
+  enabled: false            # 是否启用蒸馏
+  temperature: 4.0          # 蒸馏温度
+  alpha: 0.7                # 硬损失权重
+  
+# 高级优化配置
+advanced:
+  # WIoU特有优化
+  iou_statistics_buffer: 1000    # IoU统计缓冲区大小
+  adaptive_update_freq: 100      # 自适应阈值更新频率
+  
+  # Focaler特有优化  
+  hard_sample_mining: true       # 困难样本挖掘
+  quality_aware_weighting: true  # 质量感知权重
+  
+  # 联合优化
+  wiou_focaler_synergy: true     # WIoU+Focaler协同优化
+  dynamic_loss_balancing: true   # 动态损失平衡
+
+# 实验配置
+experiment:
+  name: "wiou_focaler_breakthrough"
+  project: "runs/obb-wiou-focaler-enhanced"
+  tags: 
+    - "WIoU"
+    - "Focaler" 
+    - "dynamic_scaling"
+    - "hard_sample_learning"
+    - "breakthrough_90"
+  
+  # 目标性能
+  target_metrics:
+    mAP50: 90.0               # 目标mAP50
+    mAP50_95: 79.0            # 目标mAP50-95
+    recall: 83.0              # 目标召回率
+    precision: 92.0           # 目标精确度
+  
+  # 基线性能
+  baseline_metrics:
+    mAP50: 87.63
+    mAP50_95: 76.64
+    recall: 79.54
+    precision: 92.31
+
+# 调试和监控
+debug:
+  log_loss_components: true      # 记录损失组件
+  plot_iou_distribution: true    # 绘制IoU分布
+  track_hard_samples: true       # 跟踪困难样本
+  wiou_scaling_analysis: true    # WIoU缩放分析
+  
+# 后处理配置
+postprocess:
+  conf_thres: 0.25          # 置信度阈值
+  iou_thres: 0.7            # NMS IoU阈值
+  max_det: 300              # 最大检测数
+  agnostic_nms: false       # 类别无关NMS

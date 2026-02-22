@@ -1,0 +1,126 @@
+# YOLO11-OBB跨数据集知识蒸馏配置文件 - KFIoU Loss 版本
+# 使用 KFIoU (Kalman Filter IoU) 损失函数
+# 推荐用于: 平衡精度与速度、标注质量一般、鲁棒性要求高
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu2/weights/best.pt"
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb-C3k2_AssemFormer.yaml"
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# 知识蒸馏参数
+distillation:
+  # 基础蒸馏参数 - KFIoU Loss 建议
+  alpha: 0.4              # 标准蒸馏权重
+  temperature: 4.5        # 中等温度
+  distiller_type: "mgd"   
+  
+  # 特征蒸馏配置  
+  feature_layers: [6, 8, 10]
+  
+  # 渐进式权重调度
+  progressive:
+    enabled: true
+    initial_weight: 1.0
+    final_weight: 0.2
+    warmup_epochs: 10
+    decay_epochs: 50
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.7
+    attention_temp: 4.0
+
+# 混合损失配置
+hybrid_loss:
+  enabled: false
+
+# 训练参数
+training:
+  epochs: 150
+  batch_size: 16          # KFIoU效率高，batch可以标准
+  img_size: 1024
+  device: "auto"
+  
+  # 优化器设置 - KFIoU Loss 优化
+  optimizer: "AdamW"
+  lr0: 0.001             # 标准学习率
+  lrf: 0.01
+  cos_lr: true
+  weight_decay: 0.0005
+  warmup_epochs: 5       # KFIoU预热可以短一些
+  
+  # 损失函数配置 - 使用KFIoU Loss
+  loss_improvements:
+    iou_type: "KFIoU"    #  核心改动：使用KFIoU损失
+    iou_ratio: 7.5       # 标准权重
+    
+    # 分类损失
+    cls_type: "BCE"
+    focal_alpha: 0.25
+    focal_gamma: 1.5
+    
+    # DFL损失
+    dfl_ratio: 1.5
+    
+    # 角度损失
+    angle_loss: true
+    angle_weight: 0.05
+  
+  # 其他训练设置
+  pretrained: false
+  patience: 40
+  label_smoothing: 0.1
+  cache: false
+  
+  # 层冻结设置
+  freeze_layers:
+    freeze_wt_filters: false
+    freeze_dfl: true
+  
+  # 保存设置
+  save_period: 40
+  val: true
+  plots: true
+
+# 输出配置
+output:
+  project: "runs/obb-distill"
+  name: "kfiou_loss_experiment"
+  save_stats: true
+  verbose: true
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB跨数据集知识蒸馏 - KFIoU Loss"
+  notes: |
+    使用 KFIoU (Kalman Filter IoU) 损失函数
+    
+    KFIoU Loss 特点:
+    - 基于卡尔曼滤波思想，考虑预测不确定性
+    - 鲁棒性强，对噪声标注有容忍度
+    - 对困难样本（遮挡、模糊）友好
+    - 精度和速度的良好平衡
+    
+    优势场景:
+    - 标注质量不完美
+    - 需要快速收敛
+    - 遮挡严重的场景
+    - 计算资源有限
+    
+    预期改进:
+    - 小目标AP提升 3-6%
+    - 角度精度提升 8-15%
+    - 整体mAP@75 提升 2-4%
+    - 训练速度比GWD快30%+
+    
+  tags: ["yolo11", "obb", "distillation", "kfiou-loss", "robust"]

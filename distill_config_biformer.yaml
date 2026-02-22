@@ -1,0 +1,124 @@
+# YOLO11-OBB BiFormer双层路由注意力蒸馏配置文件
+# 使用BiFormer-public_release中的注意力模块替换原有的注意力机制
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu/weights/best.pt"
+  # 教师模型数据集
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb.yaml"
+  # 学生模型数据集配置
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# BiFormer双层路由注意力蒸馏参数
+distillation:
+  # 基础蒸馏参数
+  alpha: 0.4              # 蒸馏损失权重 (0.2-0.6)
+  temperature: 4.0        # 温度参数 (2.0-6.0)
+  distiller_type: "mgd"   # 蒸馏类型，现在集成BiFormer双层路由注意力机制
+  
+  # BiFormer注意力配置
+  biformer_attention:
+    enabled: true         # 启用BiFormer双层路由注意力
+    num_heads: 8          # 多头注意力的头数（会根据通道数自动调整）
+    n_win: 7              # 窗口大小
+    topk: 4               # Top-k路由数量
+    qk_scale: null        # QK缩放因子（null表示自动计算）
+    side_dwconv: 5        # 侧边深度可分离卷积核大小
+    param_routing: false  # 是否在路由中使用可学习参数
+    diff_routing: true    # 是否使用可微分路由
+    biformer_loss_weight: 0.04  # BiFormer注意力损失权重
+  
+  # 特征蒸馏配置
+  feature_layers: []      # 空列表表示自动选择层
+  
+  # 渐进式权重调度
+  progressive:
+    enabled: true
+    initial_weight: 1.0   # 初始权重
+    final_weight: 0.25    # 最终权重（适配BiFormer注意力）
+    warmup_epochs: 12     # 预热轮数
+    decay_epochs: 50      # 衰减轮数
+  
+  # 自适应特征损失
+  adaptive_loss:
+    alpha: 0.75          # MSE和余弦损失的平衡参数
+    attention_temp: 4.0  # 注意力温度
+
+# 训练参数
+training:
+  epochs: 150
+  batch_size: 10         # 由于BiFormer计算效率高，可以使用适中的批量大小
+  img_size: 1024
+  device: "auto"         # "auto", "cpu", "cuda", "cuda:0"
+  
+  # 优化器设置
+  optimizer: "AdamW"
+  lr0: 0.001            # BiFormer适合稍高的学习率
+  lrf: 0.01             # 最终学习率因子
+  cos_lr: true          # 余弦学习率调度
+  weight_decay: 0.0005
+  warmup_epochs: 10     # 预热轮数
+  
+  # 其他训练设置
+  pretrained: true      # 使用预训练权重
+  patience: 45          # 早停耐心值
+  label_smoothing: 0.1
+  cache: true           # 是否缓存数据
+  
+  # 保存设置
+  save_period: 20       # 每N个epoch保存一次检查点
+  val: true            # 是否在训练过程中验证
+  plots: true          # 是否生成训练图表
+
+# 输出配置
+output:
+  project: "runs/obb-distill-biformer"
+  name: "biformer_routing_attention_experiment"
+  save_stats: true      # 是否保存蒸馏统计信息
+  verbose: true         # 详细输出
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB BiFormer双层路由注意力蒸馏实验"
+  notes: |
+    使用BiFormer-public_release中的双层路由注意力机制替换原有的注意力
+    集成了以下BiFormer核心组件：
+    
+    1. TopkRouting: 可微分的top-k路由机制
+       - 通过学习到的路由权重选择最相关的token
+       - 显著减少计算复杂度
+    
+    2. BiLevelRoutingAttention: 双层路由注意力
+       - 第一层：region级别的粗粒度路由
+       - 第二层：token级别的细粒度注意力
+       - 结合了全局建模能力和计算效率
+    
+    3. KVGather: 智能键值对收集
+       - 根据路由结果收集相关的key-value对
+       - 软路由权重机制
+    
+    4. 自适应设计特点：
+       - 根据特征图尺寸自动调整窗口大小
+       - 根据通道数自动调整注意力头数和参数
+       - 小特征图自动降级到简化注意力
+       - 支持不规则尺寸的特征图
+    
+    技术优势：
+    - 计算复杂度从O(N²)降低到O(N*topk)
+    - 保持长距离依赖建模能力
+    - 更好的特征表示学习
+    - 对输入尺寸变化的鲁棒性
+    
+    教师模型使用split_single_dataset训练
+    学生模型使用split_multiple_dataset训练
+    采用BiFormer双层路由注意力增强的特征蒸馏
+  tags: ["yolo11", "obb", "distillation", "cross-dataset", "biformer", "bi-level-routing", "topk-attention"]

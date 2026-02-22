@@ -1,0 +1,144 @@
+# YOLO11-OBB LSK注意力蒸馏配置文件
+# 使用LSKNet-main中的Large Selective Kernel注意力模块替换原有的注意力机制
+
+# 模型配置
+teacher:
+  weights: "runs/obb/yolo11n_obb_gpu/weights/best.pt"
+  # 教师模型数据集
+  dataset: "ultralytics/cfg/datasets/split_single_data_new.yaml"
+
+student:
+  model_config: "ultralytics/cfg/models/11/yolo11-obb.yaml"
+  # 学生模型数据集配置
+  dataset:
+    path: "ultralytics/models/yolo/obb/datasets/split_multiple_data_new" 
+    train: "images/train"
+    val: "images/val"
+    test: "images/test"
+    names:
+      0: "stomata"
+
+# LSK注意力蒸馏参数
+distillation:
+  # 基础蒸馏参数
+  alpha: 0.4              # 蒸馏损失权重 (0.2-0.6)
+  temperature: 4.0        # 温度参数 (2.0-6.0)
+  distiller_type: "mgd"   # 蒸馏类型，现在集成LSK注意力机制
+  
+  # LSK注意力配置
+  lsk_attention:
+    enabled: true           # 启用LSK注意力
+    use_large_kernel: true  # 使用大核卷积 (LSK核心特性)
+    use_selective: true     # 使用选择性机制
+    use_spatial_gating: true # 使用空间门控单元
+    loss_weight: 0.06       # LSK注意力损失权重 (比ECA稍高，因为更复杂)
+    
+    # LSK核心参数
+    kernel_sizes: [5, 7]    # 多尺度核大小 [标准核, 大核]
+    dilation_rates: [1, 3]  # 膨胀率 [标准膨胀, 大膨胀]
+    spatial_kernel: 7       # 空间注意力核大小
+    squeeze_kernel: 7       # 压缩卷积核大小
+    
+    # LSK高级配置
+    dim_reduction_ratio: 2  # 通道降维比例 (dim//2)
+    gating_bias: true       # 是否在门控中使用偏置
+    activation: "sigmoid"   # 激活函数类型
+  
+  # 特征蒸馏配置
+  feature_layers: []        # 空列表表示自动选择层
+  
+  # 渐进式权重调度 (针对LSK调整)
+  progressive:
+    enabled: true
+    initial_weight: 1.2     # 初始权重稍高，适应LSK复杂度
+    final_weight: 0.45      # 最终权重（适配LSK注意力）
+    warmup_epochs: 15       # 预热轮数增加，LSK需要更多训练
+    decay_epochs: 55        # 衰减轮数增加
+  
+  # 自适应特征损失 (针对LSK调整)
+  adaptive_loss:
+    alpha: 0.65            # MSE和余弦损失的平衡参数
+    attention_temp: 4.0    # 注意力温度 (与主温度一致)
+    spatial_weight: 0.3    # 空间注意力权重
+
+# 训练参数 (针对LSK调整)
+training:
+  epochs: 180              # LSK复杂度更高，需要更多训练轮数
+  batch_size: 12          # LSK计算量较大，适当减少批量
+  img_size: 1024
+  device: "auto"          # "auto", "cpu", "cuda", "cuda:0"
+  
+  # 优化器设置 (针对LSK调整)
+  optimizer: "AdamW"
+  lr0: 0.0008             # LSK参数较多，使用稍低的学习率
+  lrf: 0.008              # 最终学习率因子
+  cos_lr: true           # 余弦学习率调度
+  weight_decay: 0.0008   # 增加权重衰减，防止过拟合
+  warmup_epochs: 8       # LSK收敛相对稳定，适中预热轮数
+  
+  # 其他训练设置
+  pretrained: true       # 使用预训练权重
+  patience: 45           # 早停耐心值增加
+  label_smoothing: 0.1
+  cache: true            # 是否缓存数据（避免重复扫描）
+  
+  # 数据增强 (LSK对大感受野敏感，适当增强)
+  augmentation:
+    mosaic: 1.0          # 马赛克增强
+    mixup: 0.15          # 混合增强
+    copy_paste: 0.3      # 复制粘贴增强
+    degrees: 10.0        # 旋转角度
+    translate: 0.2       # 平移
+    scale: 0.9           # 缩放
+    shear: 2.0           # 剪切
+    
+  # 保存设置
+  save_period: 25        # 每N个epoch保存一次检查点
+  val: true             # 是否在训练过程中验证
+  plots: true           # 是否生成训练图表
+
+# 输出配置
+output:
+  project: "runs/obb-distill-lsk"
+  name: "lsk_attention_experiment"
+  save_stats: true       # 是否保存蒸馏统计信息
+  verbose: true          # 详细输出
+
+# 实验记录
+experiment:
+  description: "YOLO11-OBB LSK注意力蒸馏实验"
+  notes: |
+    使用LSKNet-main中的Large Selective Kernel注意力机制替换原有的注意力
+    集成了以下LSK注意力组件：
+    1. LSKblock: 核心LSK注意力模块，支持大选择性核机制
+    2. Large Kernel卷积: 使用5x5和7x7等大核卷积扩大感受野
+    3. Selective机制: 动态选择不同尺度的特征
+    4. Spatial Gating: 空间门控单元增强空间感知能力
+    5. Multi-scale融合: 融合不同尺度和膨胀率的特征
+    
+    LSK注意力特点：
+    - 大选择性核机制，能够动态调整大空间感受野
+    - 多尺度特征融合 (标准核 + 大核 + 膨胀卷积)
+    - 空间门控单元提供细粒度空间注意力
+    - 专为遥感等需要大范围上下文的场景设计
+    - 相比ECA更复杂但感受野更大
+    
+    配置优化：
+    - 增加训练轮数至180 (LSK复杂度更高)
+    - 适当降低批量大小至12 (计算量较大)
+    - 调整学习率和权重衰减
+    - 增强数据增强策略
+    
+    教师模型使用split_single_dataset训练
+    学生模型使用split_multiple_dataset训练
+    采用LSK注意力增强的特征蒸馏
+  tags: ["yolo11", "obb", "distillation", "cross-dataset", "lsk-attention", "large-kernel", "selective-kernel"]
+
+# LSK模块路径配置
+lsk_module:
+  source_path: "LSKNet-main/mmrotate/models/backbones/lsknet.py"
+  components:
+    - "LSKblock"         # 核心LSK注意力块
+    - "Attention"        # LSK注意力封装
+    - "Block"           # 完整的LSK块（包含LayerNorm）
+  description: "LSKNet Large Selective Kernel attention components"
